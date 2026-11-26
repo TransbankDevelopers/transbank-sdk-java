@@ -19,7 +19,6 @@
         "vscjava.vscode-java-pack",       // Extension Pack for Java (Language Support, Debugger, Test Runner, Maven)
         "vscjava.vscode-maven",           // Maven for Java
         "vscjava.vscode-java-test",       // Test Runner for Java (JUnit)
-        "GabrielBB.vscode-lombok",        // Lombok Annotations Support
         "sonarsource.sonarlint-vscode",   // SonarLint (mismo análisis que el CI)
         "usernamehw.errorlens",           // Error Lens - Muestra errores inline en el código
         "ryanluker.vscode-coverage-gutters", // Coverage Gutters - Visualiza cobertura de tests
@@ -40,7 +39,7 @@
       "settings": {
         "java.configuration.runtimes": [
           {
-            "name": "JavaSE-1.8",
+            "name": "JavaSE-21",
             "path": "/opt/java/openjdk",
             "default": true
           }

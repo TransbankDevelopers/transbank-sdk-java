@@ -5,6 +5,20 @@ Todos los cambios notables a este proyecto serán documentados en este archivo.
 El formato está basado en [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 y este proyecto adhiere a [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [7.0.0] - 2026-11-27
+
+Esta versión no tiene cambios en el comportamiento de las funcionalidades de la API.
+
+### ¡Importante!
+La versión mínima soportada de Java es 21.
+
+### Actualiza:
+- Se actualiza el SDK para funcionar sobre Java 21.
+- Se actualizan las dependencias necesarias para construir el proyecto.
+
+### Elimina:
+- Se retira el soporte para versiones de Java anteriores a la 21.
+
 # [6.2.1] - 2026-05-26
 
 Esta versión no tiene cambios en el comportamiento de las funcionalidades de la API.

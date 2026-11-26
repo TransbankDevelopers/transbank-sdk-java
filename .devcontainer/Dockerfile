@@ -1,4 +1,4 @@
-FROM eclipse-temurin:8-jdk-jammy
+FROM eclipse-temurin:21-jdk-resolute
 
 ARG MAVEN_VERSION=3.9.9
 ARG MAVEN_URL=https://archive.apache.org/dist/maven/maven-3/${MAVEN_VERSION}/binaries/apache-maven-${MAVEN_VERSION}-bin.tar.gz
@@ -28,7 +28,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ln -s "/opt/apache-maven-${MAVEN_VERSION}" /opt/maven \
     && rm /tmp/maven.tar.gz /tmp/maven.tar.gz.sha512
 
-RUN groupadd -g ${USER_GID} vscode \
+RUN userdel -r ubuntu 2>/dev/null || true \
+    && groupadd -g ${USER_GID} vscode \
     && useradd -u ${USER_UID} -g ${USER_GID} -m -s /bin/bash vscode \
     && mkdir -p /home/vscode/.m2 \
     && chown -R vscode:vscode /home/vscode

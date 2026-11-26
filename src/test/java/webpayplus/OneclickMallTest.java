@@ -16,7 +16,10 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.mockserver.model.HttpRequest;
 import org.mockserver.model.HttpStatusCode;
+import org.mockserver.model.JsonBody;
+import org.mockserver.verify.VerificationTimes;
 
 import java.io.IOException;
 import java.util.*;
@@ -253,5 +256,15 @@ class OneclickMallTest extends OneclickMallTestBase {
         assertEquals(response.getBinIssuer(), binIssuer);
         assertEquals(response.getBinPaymentType(), binPaymentType);
         assertEquals(response.getBinBrand(), binBrand);
+
+        client.verify(new HttpRequest()
+                .withMethod("POST")
+                .withPath(url)
+                .withBody(JsonBody.json("{\"tbk_user\":\"fakeTbkUser\"}"))
+                .withHeader("Tbk-Api-Key-Id", option.getCommerceCode())
+                .withHeader("Tbk-Api-Key-Secret", option.getApiKey())
+                .withHeader("Content-Type", "application/json;charset=utf-8")
+                .withHeader("Accept", "application/json"),
+                VerificationTimes.exactly(1));
     }
 }

@@ -77,11 +77,8 @@ public abstract class Options implements Cloneable {
    */
   public boolean isEmpty() {
     return (
-      (
-        null == this.getCommerceCode() ||
-        this.getCommerceCode().trim().isEmpty()
-      ) &&
-      (null == this.getApiKey() || this.getApiKey().trim().isEmpty()) &&
+      (null == this.getCommerceCode() || this.getCommerceCode().isBlank()) &&
+      (null == this.getApiKey() || this.getApiKey().isBlank()) &&
       (
         null == this.getIntegrationType() ||
         this.getIntegrationType().toString().isEmpty()
@@ -92,11 +89,8 @@ public abstract class Options implements Cloneable {
   public static boolean isEmpty(Options options) {
     return (
       null == options ||
-      (
-        null == options.getCommerceCode() ||
-        options.getCommerceCode().trim().isEmpty()
-      ) &&
-      (null == options.getApiKey() || options.getApiKey().trim().isEmpty()) &&
+      (null == options.getCommerceCode() || options.getCommerceCode().isBlank()) &&
+      (null == options.getApiKey() || options.getApiKey().isBlank()) &&
       (
         null == options.getIntegrationType() ||
         options.getIntegrationType().toString().isEmpty()

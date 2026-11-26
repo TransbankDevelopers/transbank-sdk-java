@@ -5,7 +5,7 @@
 SDK oficial de Transbank
 
 ## Requisitos
-- Java 1.8
+- Java 21 o superior
 
 ## Instalación
 
@@ -110,7 +110,7 @@ La documentación relevante para usar este SDK es:
 
 # Desarrollo con Dev Container (recomendado)
 
-La forma más rápida y consistente de empezar. Un contenedor preconfigurado con Java 8 (Eclipse Temurin), Maven 3.9.9 y herramientas de desarrollo, sin necesidad de instalar nada en la máquina local más allá de Docker y VS Code.
+La forma más rápida y consistente de empezar. Un contenedor preconfigurado con Java 21 (Eclipse Temurin), Maven 3.9.9 y herramientas de desarrollo, sin necesidad de instalar nada en la máquina local más allá de Docker y VS Code.
 
 ## Requisitos del Dev Container
 
@@ -130,7 +130,7 @@ La forma más rápida y consistente de empezar. Un contenedor preconfigurado con
 3. **La primera vez tarda entre 3 y 5 minutos** (descarga la imagen base y ejecuta el setup inicial). Las siguientes aperturas son inmediatas: VS Code reutiliza el contenedor existente.
 
 Durante la creación inicial, el contenedor ejecuta automáticamente:
-- Descarga de la imagen base Eclipse Temurin 8 JDK
+- Descarga de la imagen base Eclipse Temurin 21 JDK
 - Instalación de Maven 3.9.9 con verificación de checksum SHA-512
 - `mvn clean install -P no-gpg --no-transfer-progress` (compila el SDK y ejecuta tests)
 

@@ -242,9 +242,13 @@ public class HttpUtilImpl implements HttpUtil {
       return body;
     });
     try {
-      if (readTimeout > 0) future.get(readTimeout, MILLISECONDS);
-      else future.get();
-      return partial.get();
+      HttpResponse<String> response = readTimeout > 0 ? future.get(readTimeout, MILLISECONDS) : future.get();
+      PartialBody body = partial.get();
+      if (body == null) {
+        body = new PartialBody(response.statusCode());
+        body.onComplete();
+      }
+      return body;
     } catch (TimeoutException e) {
       future.cancel(true);
       throw timeout("Read timed out", e);

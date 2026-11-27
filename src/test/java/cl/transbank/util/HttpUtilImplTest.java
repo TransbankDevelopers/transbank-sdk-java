@@ -33,9 +33,11 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.net.Authenticator;
 import java.net.ConnectException;
+import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.NoRouteToHostException;
 import java.net.PasswordAuthentication;
+import java.net.ProxySelector;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
@@ -334,6 +336,31 @@ class HttpUtilImplTest {
       IOException e = assertThrowsExactly(IOException.class,
           () -> http.request(server.url("/redirect"), POST, "{}"));
       assertCallerStack(e);
+    }
+  }
+
+  @Test
+  void proxyRefusingTheTunnelIsA407As621() throws Exception {
+    ProxySelector original = ProxySelector.getDefault();
+    int connectTimeout = 1998;
+    try (RawServer proxy = new RawServer((socket, n) -> {
+      write(socket, "HTTP/1.1 407 Proxy Authentication Required\r\n"
+          + "Proxy-Authenticate: Basic realm=\"proxy\"\r\nContent-Length: 0\r\n\r\n");
+      return false;
+    })) {
+      ProxySelector.setDefault(ProxySelector.of(new InetSocketAddress("localhost", proxy.url("/").getPort())));
+      http.setConnectTimeout(connectTimeout);
+      TransbankHttpApiException e = assertThrowsExactly(TransbankHttpApiException.class,
+          () -> http.request(URI.create("https://webpay3gint.transbank.cl/proxied").toURL(), POST, "{}"));
+      assertEquals(407, e.getCode());
+      assertEquals("Could not obtain a response message from Webpay API", e.getMessage());
+      assertTrue(proxy.requests.get(0).startsWith("CONNECT webpay3gint.transbank.cl:443 "), proxy.requests.get(0));
+    } finally {
+      ProxySelector.setDefault(original);
+      synchronized (http.clients) {
+        HttpClient client = http.clients.remove(connectTimeout);
+        if (client != null) client.shutdown();
+      }
     }
   }
 

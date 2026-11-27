@@ -298,7 +298,7 @@ class HttpUtilImplTest {
   }
 
   @Test
-  void runtimeExceptionOnAnHttpClientThreadKeepsTheCallerStack() throws Exception {
+  void runtimeExceptionOnAnHttpClientThreadIsAnIOExceptionWithTheCallerStack() throws Exception {
     IllegalStateException broken = new IllegalStateException("broken authenticator");
     Authenticator.setDefault(new Authenticator() {
       @Override
@@ -312,9 +312,9 @@ class HttpUtilImplTest {
       return true;
     })) {
       http.setConnectTimeout(connectTimeout);
-      RuntimeException e = assertThrowsExactly(RuntimeException.class,
+      IOException e = assertThrowsExactly(IOException.class,
           () -> http.request(server.url("/auth"), POST, "{}"));
-      assertSame(broken, e.getCause());
+      assertSame(broken, rootCause(e));
       assertCallerStack(e);
     } finally {
       Authenticator.setDefault(null);
@@ -322,6 +322,18 @@ class HttpUtilImplTest {
         HttpClient client = http.clients.remove(connectTimeout);
         if (client != null) client.shutdown();
       }
+    }
+  }
+
+  @Test
+  void redirectWithoutLocationIsAnIOException() throws Exception {
+    try (RawServer server = new RawServer((socket, n) -> {
+      write(socket, "HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n");
+      return true;
+    })) {
+      IOException e = assertThrowsExactly(IOException.class,
+          () -> http.request(server.url("/redirect"), POST, "{}"));
+      assertCallerStack(e);
     }
   }
 
@@ -454,6 +466,11 @@ class HttpUtilImplTest {
     assertEquals(type, mapped.getClass());
     assertEquals(message, mapped.getMessage());
     assertSame(original, mapped.getCause());
+  }
+
+  static Throwable rootCause(Throwable e) {
+    while (e.getCause() != null) e = e.getCause();
+    return e;
   }
 
   static void assertCallerStack(Throwable e) {

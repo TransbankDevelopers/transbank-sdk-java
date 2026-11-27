@@ -256,7 +256,6 @@ public class HttpUtilImpl implements HttpUtil {
       PartialBody body = partial.get();
       if (body != null && body.body.isDone()) return body;
       Throwable cause = e.getCause();
-      if (cause instanceof RuntimeException re) throw new RuntimeException(re);
       if (cause instanceof Error err) throw err;
       throw unwrap(cause, request.uri().getHost());
     }

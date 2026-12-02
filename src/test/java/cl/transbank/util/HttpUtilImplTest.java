@@ -25,7 +25,6 @@ import cl.transbank.webpay.common.WebpayOptions;
 import cl.transbank.webpay.exception.TransbankHttpApiException;
 import cl.transbank.webpay.exception.WebpayException;
 import cl.transbank.webpay.webpayplus.WebpayPlus;
-import com.google.gson.JsonSyntaxException;
 import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
@@ -470,7 +469,7 @@ class HttpUtilImplTest {
   }
 
   @Test
-  void responseCutAfterHeadersIsNotRetriedAndKeeps621Result() throws Exception {
+  void responseCutAfterHeadersIsNotRetriedAndFailsWithSocketException() throws Exception {
     String head = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n";
     for (RequestMethod method : RequestMethod.values()) {
       assertCut(method, (socket, n) -> {
@@ -482,13 +481,10 @@ class HttpUtilImplTest {
         sleep(200);
         return reset(socket);
       });
-      try (RawServer server = new RawServer((socket, n) -> {
+      assertCut(method, (socket, n) -> {
         write(socket, head);
         return false;
-      })) {
-        assertNull(http.request(server.url("/cut"), method, "null"), method.name());
-        assertEquals(1, server.requests.size(), method.name());
-      }
+      });
     }
   }
 
@@ -520,7 +516,9 @@ class HttpUtilImplTest {
 
   private void assertCut(RequestMethod method, RawServer.Reply reply) throws Exception {
     try (RawServer server = new RawServer(reply)) {
-      assertThrows(JsonSyntaxException.class, () -> http.request(server.url("/cut"), method, "null"), method.name());
+      SocketException e = assertThrows(SocketException.class,
+          () -> http.request(server.url("/cut"), method, "null"), method.name());
+      assertCallerStack(e);
       assertEquals(1, server.requests.size(), method.name());
     }
   }

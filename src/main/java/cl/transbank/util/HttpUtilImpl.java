@@ -7,7 +7,6 @@ import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import cl.transbank.common.ApiConstants;
 import cl.transbank.webpay.exception.TransbankHttpApiException;
 import cl.transbank.webpay.exception.WebpayException;
-import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -26,8 +25,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandler;
-import java.net.http.HttpResponse.BodySubscriber;
-import java.nio.ByteBuffer;
+import java.net.http.HttpResponse.BodySubscribers;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
@@ -37,11 +35,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Flow;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.net.ssl.SSLException;
@@ -69,8 +64,8 @@ public class HttpUtilImpl implements HttpUtil {
   @Getter(AccessLevel.PRIVATE)
   private JsonUtil jsonUtil = JsonUtilImpl.getInstance();
 
-  private int connectTimeout = ApiConstants.REQUEST_TIMEOUT;
-  private int readTimeout = ApiConstants.REQUEST_TIMEOUT;
+  private volatile int connectTimeout = ApiConstants.REQUEST_TIMEOUT;
+  private volatile int readTimeout = ApiConstants.REQUEST_TIMEOUT;
 
   static final int MAX_CLIENTS = 4;
   final Map<Integer, HttpClient> clients = new LinkedHashMap<>(16, 0.75f, true) {
@@ -208,12 +203,12 @@ public class HttpUtilImpl implements HttpUtil {
       builder.setHeader(key, value == null ? "" : value)
     );
 
-    PartialBody response = send(connect, builder.build(), read);
-    int responseCode = response.statusCode;
+    HttpResponse<String> response = send(connect, builder.build(), read);
+    int responseCode = response.statusCode();
     logger.log(Level.FINE, "HTTP Response Code : {0}", responseCode);
 
-    String body = response.body.join();
-    String responseBody = body.isEmpty() ? null : body;
+    String body = response.body();
+    String responseBody = body == null || body.isEmpty() ? null : body;
     handleResponse(responseCode, responseBody, responseCode < 200 || responseCode >= 300);
     return responseBody;
   }
@@ -239,22 +234,12 @@ public class HttpUtilImpl implements HttpUtil {
     });
   }
 
-  private PartialBody send(int connectTimeout, HttpRequest request, int readTimeout)
+  private HttpResponse<String> send(int connectTimeout, HttpRequest request, int readTimeout)
     throws IOException {
-    AtomicReference<PartialBody> partial = new AtomicReference<>();
-    CompletableFuture<HttpResponse<String>> future = submit(connectTimeout, request, info -> {
-      PartialBody body = new PartialBody(info.statusCode());
-      partial.set(body);
-      return body;
-    });
+    CompletableFuture<HttpResponse<String>> future = submit(connectTimeout, request,
+      info -> BodySubscribers.ofString(UTF_8));
     try {
-      HttpResponse<String> response = readTimeout > 0 ? future.get(readTimeout, MILLISECONDS) : future.get();
-      PartialBody body = partial.get();
-      if (body == null) {
-        body = new PartialBody(response.statusCode());
-        body.onComplete();
-      }
-      return body;
+      return readTimeout > 0 ? future.get(readTimeout, MILLISECONDS) : future.get();
     } catch (TimeoutException e) {
       future.cancel(true);
       throw timeout("Read timed out", e);
@@ -263,8 +248,6 @@ public class HttpUtilImpl implements HttpUtil {
       Thread.currentThread().interrupt();
       throw (InterruptedIOException) new InterruptedIOException(e.getMessage()).initCause(e);
     } catch (ExecutionException e) {
-      PartialBody body = partial.get();
-      if (body != null && body.body.isDone()) return body;
       Throwable cause = e.getCause();
       if (cause instanceof Error err) throw err;
       throw unwrap(cause, request.uri().getHost());
@@ -302,46 +285,6 @@ public class HttpUtilImpl implements HttpUtil {
 
   private static SocketTimeoutException timeout(String message, Throwable cause) {
     return (SocketTimeoutException) new SocketTimeoutException(message).initCause(cause);
-  }
-
-  private static final class PartialBody implements BodySubscriber<String> {
-
-    private final int statusCode;
-    private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-    private final CompletableFuture<String> body = new CompletableFuture<>();
-
-    PartialBody(int statusCode) {
-      this.statusCode = statusCode;
-    }
-
-    @Override
-    public CompletionStage<String> getBody() {
-      return body;
-    }
-
-    @Override
-    public void onSubscribe(Flow.Subscription subscription) {
-      subscription.request(Long.MAX_VALUE);
-    }
-
-    @Override
-    public void onNext(List<ByteBuffer> items) {
-      for (ByteBuffer item : items) {
-        byte[] chunk = new byte[item.remaining()];
-        item.get(chunk);
-        bytes.write(chunk, 0, chunk.length);
-      }
-    }
-
-    @Override
-    public void onError(Throwable error) {
-      body.complete(bytes.toString(UTF_8));
-    }
-
-    @Override
-    public void onComplete() {
-      body.complete(bytes.toString(UTF_8));
-    }
   }
 
   private void logRequestDetails(

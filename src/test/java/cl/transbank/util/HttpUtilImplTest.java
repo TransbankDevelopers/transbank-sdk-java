@@ -58,6 +58,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiConsumer;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -546,9 +547,13 @@ class HttpUtilImplTest {
     SimpleFormatter formatter = new SimpleFormatter();
     List<String> messages = new CopyOnWriteArrayList<>();
     Handler handler = new Handler() {
-      @Override public void publish(LogRecord record) { messages.add(formatter.formatMessage(record)); }
-      @Override public void flush() { }
-      @Override public void close() { }
+      @Override public void publish(LogRecord logRecord) { messages.add(formatter.formatMessage(logRecord)); }
+      @Override public void flush() {
+        // messages are stored as they are published; nothing is buffered
+      }
+      @Override public void close() {
+        // holds no resources
+      }
     };
     Level previous = logger.getLevel();
     handler.setLevel(Level.FINE);
@@ -578,12 +583,9 @@ class HttpUtilImplTest {
     socket.getOutputStream().flush();
   }
 
+  /** Stalls the fake server's thread; tests never wait on it, the client times out or reads first. */
   static void sleep(long millis) {
-    try {
-      Thread.sleep(millis);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-    }
+    LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(millis));
   }
 
   static final class RawServer implements AutoCloseable {
@@ -595,9 +597,10 @@ class HttpUtilImplTest {
     private static final Pattern CONTENT_LENGTH = Pattern.compile("(?im)^content-length:\\s*(\\d+)");
 
     final List<String> requests = new CopyOnWriteArrayList<>();
-    private final ServerSocket server = new ServerSocket(0);
+    private final ServerSocket server;
 
     RawServer(Reply reply) throws IOException {
+      server = new ServerSocket(0);
       Thread acceptor = new Thread(() -> {
         try {
           while (true) {
@@ -607,6 +610,7 @@ class HttpUtilImplTest {
             worker.start();
           }
         } catch (IOException closed) {
+          // close() shut the server socket: stop accepting
         }
       });
       acceptor.setDaemon(true);
@@ -627,6 +631,7 @@ class HttpUtilImplTest {
           if (!reply.send(socket, n)) return;
         }
       } catch (IOException ignored) {
+        // the client hung up or a reply reset the socket: nothing left to serve
       }
     }
 

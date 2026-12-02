@@ -4,10 +4,15 @@
   "service": "sdk-dev",
   "workspaceFolder": "/workspace",
   "shutdownAction": "stopCompose",
-  "postCreateCommand": "mvn clean install -P no-gpg --no-transfer-progress && echo 'Build OK' || echo 'Build FAILED - revisa los errores'",
+  "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.m2 && mvn clean install -P no-gpg --no-transfer-progress && echo 'Build OK' || echo 'Build FAILED - revisa los errores'",
   "forwardPorts": [5005],
   "remoteUser": "vscode",
   "features": {
+      "ghcr.io/devcontainers/features/java:1": {
+        "version": "none",
+        "installMaven": "true",
+        "mavenVersion": "3.9.9"
+      },
       "ghcr.io/devcontainers-extra/features/zsh-plugins:0": {
         "plugins": "git zsh-autosuggestions zsh-syntax-highlighting",
         "omzPlugins": "https://github.com/zsh-users/zsh-autosuggestions https://github.com/zsh-users/zsh-syntax-highlighting"
@@ -40,7 +45,7 @@
         "java.configuration.runtimes": [
           {
             "name": "JavaSE-21",
-            "path": "/opt/java/openjdk",
+            "path": "/usr/local/sdkman/candidates/java/current",
             "default": true
           }
         ],

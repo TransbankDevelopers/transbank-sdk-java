@@ -225,6 +225,18 @@ class HttpUtilImplTest {
   }
 
   @Test
+  void urlThatIsNotAValidUriFailsWithIOException() throws Exception {
+    URL withSpace = new URL("http://localhost:" + mockServer.getPort() + "/a b");
+    URL ftp = new URL("ftp://localhost/file");
+    for (RequestMethod method : new RequestMethod[] {GET, POST}) {
+      for (URL url : new URL[] {withSpace, ftp}) {
+        IOException e = assertThrowsExactly(IOException.class, () -> http.request(url, method, "{}"));
+        assertEquals("Invalid request URL: " + url, e.getMessage());
+      }
+    }
+  }
+
+  @Test
   void interruptedThreadFailsFastAndKeepsTheFlag() {
     mockServer.when(request()).respond(response().withStatusCode(200).withBody("{}").withDelay(TimeUnit.SECONDS, 5));
     Thread.currentThread().interrupt();

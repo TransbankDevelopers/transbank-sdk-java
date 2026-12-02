@@ -17,6 +17,7 @@ import java.net.NoRouteToHostException;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.net.http.HttpClient;
@@ -185,18 +186,23 @@ public class HttpUtilImpl implements HttpUtil {
       "timeouts can't be negative"
     );
 
-    HttpRequest.Builder builder = switch (method) {
-      case GET -> HttpRequest.newBuilder(URI.create(formatUrl(url.toString(), query)))
-        .GET()
-        .setHeader("Accept", GET_DEFAULT_ACCEPT);
-      case POST, PUT, DELETE -> HttpRequest.newBuilder(URI.create(url.toString()))
-        .method(method.name(), BodyPublishers.ofString(query, UTF_8))
-        .setHeader("Accept-Charset", UTF_8.name())
-        .setHeader("Accept", "application/json")
-        .setHeader("Content-Type", contentType.getContentType() + ";charset=utf-8")
-        .setHeader("Cache-Control", "no-cache")
-        .setHeader("Pragma", "no-cache");
-    };
+    HttpRequest.Builder builder;
+    try {
+      builder = switch (method) {
+        case GET -> HttpRequest.newBuilder(new URI(formatUrl(url.toString(), query)))
+          .GET()
+          .setHeader("Accept", GET_DEFAULT_ACCEPT);
+        case POST, PUT, DELETE -> HttpRequest.newBuilder(url.toURI())
+          .method(method.name(), BodyPublishers.ofString(query, UTF_8))
+          .setHeader("Accept-Charset", UTF_8.name())
+          .setHeader("Accept", "application/json")
+          .setHeader("Content-Type", contentType.getContentType() + ";charset=utf-8")
+          .setHeader("Cache-Control", "no-cache")
+          .setHeader("Pragma", "no-cache");
+      };
+    } catch (URISyntaxException | IllegalArgumentException e) {
+      throw new IOException("Invalid request URL: " + url, e);
+    }
     builder.setHeader("User-Agent", USER_AGENT);
     if (null != headers) headers.forEach((key, value) ->
       builder.setHeader(key, value == null ? "" : value)

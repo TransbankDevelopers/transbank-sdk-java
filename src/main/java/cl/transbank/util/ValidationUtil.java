@@ -66,7 +66,7 @@ public class ValidationUtil {
    * @param valueName The name of the list.
    * @throws IllegalArgumentException If the list is null or empty.
    */
-  public static void hasElements(List value, String valueName) {
+  public static void hasElements(List<?> value, String valueName) {
     if (value == null || value.isEmpty()) throw new IllegalArgumentException(
       "list '" + valueName + "'" + " can't be null or empty"
     );

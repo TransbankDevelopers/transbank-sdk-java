@@ -1,18 +1,42 @@
 package cl.transbank.util;
 
-import static cl.transbank.util.HttpUtil.RequestMethod.*;
+import static cl.transbank.util.HttpUtil.RequestMethod.GET;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 
 import cl.transbank.common.ApiConstants;
 import cl.transbank.webpay.exception.TransbankHttpApiException;
 import cl.transbank.webpay.exception.WebpayException;
-import java.io.*;
-import java.net.HttpURLConnection;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.net.Authenticator;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
+import java.net.UnknownHostException;
+import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
+import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandler;
+import java.net.http.HttpResponse.BodySubscribers;
+import java.nio.channels.ClosedChannelException;
+import java.nio.channels.UnresolvedAddressException;
+import java.time.Duration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Scanner;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.net.ssl.SSLException;
@@ -26,17 +50,32 @@ import lombok.Setter;
  */
 public class HttpUtilImpl implements HttpUtil {
 
-  private static Logger logger = Logger.getLogger(HttpUtilImpl.class.getName());
+  private static final Logger logger = Logger.getLogger(HttpUtilImpl.class.getName());
 
-  private static volatile HttpUtilImpl instance;
   private static final String ERROR_MESSAGE = "error_message";
+  private static final String GET_DEFAULT_ACCEPT = "*/*";
+  private static final String USER_AGENT = Optional.ofNullable(System.getProperty("http.agent"))
+    .map(agent -> agent + " ")
+    .orElse("") + "Java/" + System.getProperty("java.version");
+
+  private static final HttpUtilImpl INSTANCE = new HttpUtilImpl();
 
   @Setter
   @Getter(AccessLevel.PRIVATE)
   private JsonUtil jsonUtil = JsonUtilImpl.getInstance();
 
-  private int connectTimeout = ApiConstants.REQUEST_TIMEOUT;
-  private int readTimeout = ApiConstants.REQUEST_TIMEOUT;
+  private volatile int connectTimeout = ApiConstants.REQUEST_TIMEOUT;
+  private volatile int readTimeout = ApiConstants.REQUEST_TIMEOUT;
+
+  static final int MAX_CLIENTS = 4;
+  final Map<Integer, HttpClient> clients = new LinkedHashMap<>(16, 0.75f, true) {
+    @Override
+    protected boolean removeEldestEntry(Map.Entry<Integer, HttpClient> eldest) {
+      if (size() <= MAX_CLIENTS) return false;
+      eldest.getValue().shutdown();
+      return true;
+    }
+  };
 
   public void setConnectTimeout(int connectTimeout) {
     this.connectTimeout = connectTimeout;
@@ -136,29 +175,116 @@ public class HttpUtilImpl implements HttpUtil {
     if (null == contentType) contentType = ContentType.JSON;
 
     logRequestDetails(url, method, headers, query);
+    final int connect = connectTimeout;
+    final int read = readTimeout;
+    if (connect < 0 || read < 0) throw new IllegalArgumentException(
+      "timeouts can't be negative"
+    );
 
-    HttpURLConnection conn = null;
-    int responseCode = 0;
-    String responseBody = "";
+    HttpRequest.Builder builder;
     try {
-      conn = createConnection(url, method, query, contentType, headers);
-      responseCode = conn.getResponseCode();
-
-      logger.log(Level.FINE, "HTTP Response Code : {0}", responseCode);
-
-      final boolean isHttpErrorCode =
-        !(responseCode >= 200 && responseCode < 300);
-      InputStream input = !isHttpErrorCode
-        ? conn.getInputStream()
-        : conn.getErrorStream();
-
-      responseBody = getResponseBody(input);
-      handleResponse(responseCode, responseBody, isHttpErrorCode);
-    } catch (SSLException e) {
-      throw new IOException("SSL error", e);
+      builder = switch (method) {
+        case GET -> HttpRequest.newBuilder(new URI(formatUrl(url.toString(), query)))
+          .GET()
+          .setHeader("Accept", GET_DEFAULT_ACCEPT);
+        case POST, PUT, DELETE -> HttpRequest.newBuilder(url.toURI())
+          .method(method.name(), BodyPublishers.ofString(query, UTF_8))
+          .setHeader("Accept-Charset", UTF_8.name())
+          .setHeader("Accept", "application/json")
+          .setHeader("Content-Type", contentType.getContentType() + ";charset=utf-8")
+          .setHeader("Cache-Control", "no-cache")
+          .setHeader("Pragma", "no-cache");
+      };
+    } catch (URISyntaxException | IllegalArgumentException e) {
+      throw new IOException("Invalid request URL: " + url, e);
     }
+    builder.setHeader("User-Agent", USER_AGENT);
+    if (null != headers) headers.forEach((key, value) ->
+      builder.setHeader(key, value == null ? "" : value)
+    );
 
+    HttpResponse<String> response = send(connect, builder.build(), read);
+    int responseCode = response.statusCode();
+    logger.log(Level.FINE, "HTTP Response Code : {0}", responseCode);
+
+    String body = response.body();
+    String responseBody = body == null || body.isEmpty() ? null : body;
+    handleResponse(responseCode, responseBody, responseCode < 200 || responseCode >= 300);
     return responseBody;
+  }
+
+  private CompletableFuture<HttpResponse<String>> submit(
+    int connectTimeout,
+    HttpRequest request,
+    BodyHandler<String> handler
+  ) {
+    synchronized (clients) {
+      return client(connectTimeout).sendAsync(request, handler);
+    }
+  }
+
+  private HttpClient client(int connectTimeout) {
+    return clients.computeIfAbsent(connectTimeout, timeout -> {
+      HttpClient.Builder builder = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NORMAL);
+      if (timeout > 0) builder.connectTimeout(Duration.ofMillis(timeout));
+      Authenticator authenticator = Authenticator.getDefault();
+      if (authenticator != null) builder.authenticator(authenticator);
+      return builder.build();
+    });
+  }
+
+  private HttpResponse<String> send(int connectTimeout, HttpRequest request, int readTimeout)
+    throws IOException {
+    CompletableFuture<HttpResponse<String>> future = submit(connectTimeout, request,
+      info -> BodySubscribers.ofString(UTF_8));
+    try {
+      return readTimeout > 0 ? future.get(readTimeout, MILLISECONDS) : future.get();
+    } catch (TimeoutException e) {
+      future.cancel(true);
+      throw timeout("Read timed out", e);
+    } catch (InterruptedException e) {
+      future.cancel(true);
+      Thread.currentThread().interrupt();
+      throw (InterruptedIOException) new InterruptedIOException(e.getMessage()).initCause(e);
+    } catch (ExecutionException e) {
+      Throwable cause = e.getCause();
+      if (cause instanceof Error err) throw err;
+      throw unwrap(cause, request.uri().getHost());
+    }
+  }
+
+  static IOException unwrap(Throwable cause, String host) {
+    if (cause instanceof HttpConnectTimeoutException) return timeout("Connect timed out", cause);
+    if (cause instanceof SSLException) return new IOException("SSL error", cause);
+    if (cause instanceof ConnectException ce && ce.getMessage() == null) {
+      if (ce.getCause() instanceof UnresolvedAddressException)
+        return (UnknownHostException) new UnknownHostException(host).initCause(ce);
+      if (ce.getCause() instanceof ClosedChannelException)
+        return (ConnectException) new ConnectException("Connection refused (connect failed)").initCause(ce);
+    }
+    if (cause instanceof IOException io) {
+      if (io.getCause() instanceof SocketException se) return onCallerThread(se);
+      if (io.getCause() instanceof EOFException)
+        return (SocketException) new SocketException("Unexpected end of file from server").initCause(io);
+      return onCallerThread(io);
+    }
+    return new IOException(cause);
+  }
+
+  private static IOException onCallerThread(IOException e) {
+    IOException copy = switch (e) {
+      case ConnectException ce -> new ConnectException(ce.getMessage());
+      case NoRouteToHostException nr -> new NoRouteToHostException(nr.getMessage());
+      case SocketException se -> new SocketException(se.getMessage());
+      default -> new IOException(e.getMessage());
+    };
+    copy.initCause(e);
+    return copy;
+  }
+
+  private static SocketTimeoutException timeout(String message, Throwable cause) {
+    return (SocketTimeoutException) new SocketTimeoutException(message).initCause(cause);
   }
 
   private void logRequestDetails(
@@ -191,34 +317,6 @@ public class HttpUtilImpl implements HttpUtil {
     logger.log(Level.FINE, "HTTP Request Query : {0}", query);
   }
 
-  private HttpURLConnection createConnection(
-    URL url,
-    RequestMethod method,
-    String query,
-    ContentType contentType,
-    Map<String, String> headers
-  ) throws IOException {
-    HttpURLConnection conn;
-    switch (method) {
-      case POST:
-        conn = createPOSTConnection(url, query, contentType, headers);
-        break;
-      case DELETE:
-        conn = createDeleteConnection(url, query, contentType, headers);
-        break;
-      case PUT:
-        conn = createPUTConnection(url, query, contentType, headers);
-        break;
-      case GET:
-        conn = createGETConnection(url, query, headers);
-        break;
-      default:
-        conn = createGETConnection(url, query, headers);
-        break;
-    }
-    return conn;
-  }
-
   private void handleResponse(
     int responseCode,
     String responseBody,
@@ -228,10 +326,7 @@ public class HttpUtilImpl implements HttpUtil {
       Object errorMessage =
         "Could not obtain a response message from Webpay API";
       if (responseBody != null) {
-        @SuppressWarnings("unchecked")
-        final Map<String, Object> errorMap = (Map<String, Object>) getJsonUtil()
-          .jsonDecode(responseBody, HashMap.class);
-
+        final Map<?, ?> errorMap = getJsonUtil().jsonDecode(responseBody, HashMap.class);
         errorMessage = errorMap.get(ERROR_MESSAGE);
       }
 
@@ -244,133 +339,18 @@ public class HttpUtilImpl implements HttpUtil {
     }
 
     if (responseBody != null && !responseBody.trim().startsWith("[")) {
-      final Map tempMap = getJsonUtil().jsonDecode(responseBody, HashMap.class);
-      if (
-        tempMap.containsKey(ERROR_MESSAGE) && tempMap.get(ERROR_MESSAGE) != null
-      ) {
+      final Map<?, ?> tempMap = getJsonUtil().jsonDecode(responseBody, HashMap.class);
+      if (tempMap.get(ERROR_MESSAGE) != null) {
         throw new WebpayException(tempMap.get(ERROR_MESSAGE).toString());
       }
     }
   }
 
-  private HttpURLConnection createPOSTConnection(
-    URL url,
-    String query,
-    ContentType contentType,
-    Map<String, String> headers
-  ) throws IOException {
-    return createSendingDataConnection(POST, url, query, contentType, headers);
-  }
-
-  private HttpURLConnection createGETConnection(
-    URL url,
-    String query,
-    Map<String, String> headers
-  ) throws IOException {
-    String getUrl = formatUrl(url.toString(), query);
-    HttpURLConnection conn = (HttpURLConnection) new URL(getUrl)
-      .openConnection();
-    conn.setRequestMethod(GET.toString());
-
-    if (null != headers) {
-      for (Map.Entry<String, String> header : headers.entrySet()) {
-        conn.setRequestProperty(header.getKey(), header.getValue());
-      }
-    }
-
-    conn.setConnectTimeout(connectTimeout);
-    conn.setReadTimeout(readTimeout);
-
-    return conn;
-  }
-
-  private HttpURLConnection createDeleteConnection(
-    URL url,
-    String query,
-    ContentType contentType,
-    Map<String, String> headers
-  ) throws IOException {
-    return createSendingDataConnection(
-      DELETE,
-      url,
-      query,
-      contentType,
-      headers
-    );
-  }
-
-  private HttpURLConnection createPUTConnection(
-    URL url,
-    String query,
-    ContentType contentType,
-    Map<String, String> headers
-  ) throws IOException {
-    return createSendingDataConnection(PUT, url, query, contentType, headers);
-  }
-
-  private HttpURLConnection createSendingDataConnection(
-    RequestMethod method,
-    URL url,
-    String query,
-    ContentType contentType,
-    Map<String, String> headers
-  ) throws IOException {
-    OutputStream out = null;
-    HttpURLConnection conn = null;
-    try {
-      conn = (HttpURLConnection) url.openConnection();
-      conn.setUseCaches(false);
-      conn.setDoOutput(true);
-      conn.setRequestMethod(method.toString());
-      conn.setRequestProperty("Accept-Charset", StandardCharsets.UTF_8.name());
-      conn.setRequestProperty("Accept", "application/json");
-      conn.setRequestProperty(
-        "Content-Type",
-        String.format(
-          "%s;charset=%s",
-          contentType.getContentType(),
-          StandardCharsets.UTF_8.name().toLowerCase()
-        )
-      );
-      conn.setConnectTimeout(connectTimeout);
-      conn.setReadTimeout(readTimeout);
-
-      if (null != headers) {
-        for (Map.Entry<String, String> header : headers.entrySet()) {
-          conn.setRequestProperty(header.getKey(), header.getValue());
-        }
-      }
-
-      out = conn.getOutputStream();
-      out.write(query.getBytes(StandardCharsets.UTF_8));
-    } catch (SSLException e) {
-      throw new IOException("SSL error", e);
-    }
-
-    return conn;
-  }
-
   private String formatUrl(String url, String query) {
-    if (null == query || query.trim().isEmpty()) return url;
+    if (null == query || query.isBlank()) return url;
 
     String separator = url.contains("?") ? "&" : "?";
-    return String.format("%s%s%s", url, separator, query);
-  }
-
-  private static String getResponseBody(InputStream responseStream) {
-    try (
-      final Scanner scanner = new Scanner(
-        responseStream,
-        StandardCharsets.UTF_8.name()
-      )
-    ) {
-      final String responseBody = scanner.useDelimiter("\\A").next();
-      responseStream.close();
-
-      return responseBody;
-    } catch (Exception e) {
-      return null;
-    }
+    return url + separator + query;
   }
 
   private HttpUtilImpl() {
@@ -379,14 +359,9 @@ public class HttpUtilImpl implements HttpUtil {
 
   /**
    * Returns the singleton instance of HttpUtilImpl.
-   * If the instance does not exist, it is created.
    * @return The singleton instance of HttpUtilImpl.
    */
   public static HttpUtilImpl getInstance() {
-    if (null == instance) synchronized (HttpUtilImpl.class) {
-      instance = new HttpUtilImpl();
-    }
-
-    return instance;
+    return INSTANCE;
   }
 }

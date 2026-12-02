@@ -11,8 +11,8 @@ import java.util.List;
  */
 public final class JsonUtilImpl implements JsonUtil {
 
-  private static volatile JsonUtilImpl instance;
-  private Gson gson;
+  private static final JsonUtilImpl INSTANCE = new JsonUtilImpl();
+  private final Gson gson;
 
   /**
    * Private constructor. Initializes the Gson object with specific settings.
@@ -60,12 +60,6 @@ public final class JsonUtilImpl implements JsonUtil {
    * @return The single instance of JsonUtilImpl.
    */
   public static JsonUtilImpl getInstance() {
-    if (null == instance) {
-      synchronized (JsonUtilImpl.class) {
-        instance = new JsonUtilImpl();
-      }
-    }
-
-    return instance;
+    return INSTANCE;
   }
 }

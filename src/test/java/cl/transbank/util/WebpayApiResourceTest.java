@@ -62,7 +62,7 @@ class WebpayApiResourceTest {
         String.class);
 
     ArgumentCaptor<URL> urlCaptor = ArgumentCaptor.forClass(URL.class);
-    ArgumentCaptor<Map> headersCaptor = ArgumentCaptor.forClass(Map.class);
+    ArgumentCaptor<Map<String, String>> headersCaptor = ArgumentCaptor.captor();
 
     org.mockito.Mockito.verify(httpUtil).request(
         urlCaptor.capture(),
@@ -92,7 +92,7 @@ class WebpayApiResourceTest {
         String[].class);
 
     ArgumentCaptor<URL> urlCaptor = ArgumentCaptor.forClass(URL.class);
-    ArgumentCaptor<Map> headersCaptor = ArgumentCaptor.forClass(Map.class);
+    ArgumentCaptor<Map<String, String>> headersCaptor = ArgumentCaptor.captor();
 
     org.mockito.Mockito.verify(httpUtil).requestList(
         urlCaptor.capture(),

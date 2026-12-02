@@ -4,10 +4,15 @@
   "service": "sdk-dev",
   "workspaceFolder": "/workspace",
   "shutdownAction": "stopCompose",
-  "postCreateCommand": "mvn clean install -P no-gpg --no-transfer-progress && echo 'Build OK' || echo 'Build FAILED - revisa los errores'",
+  "postCreateCommand": "sudo chown -R vscode:vscode /home/vscode/.m2 && mvn clean install -P no-gpg --no-transfer-progress && echo 'Build OK' || echo 'Build FAILED - revisa los errores'",
   "forwardPorts": [5005],
   "remoteUser": "vscode",
   "features": {
+      "ghcr.io/devcontainers/features/java:1": {
+        "version": "none",
+        "installMaven": "true",
+        "mavenVersion": "3.9.9"
+      },
       "ghcr.io/devcontainers-extra/features/zsh-plugins:0": {
         "plugins": "git zsh-autosuggestions zsh-syntax-highlighting",
         "omzPlugins": "https://github.com/zsh-users/zsh-autosuggestions https://github.com/zsh-users/zsh-syntax-highlighting"
@@ -19,7 +24,6 @@
         "vscjava.vscode-java-pack",       // Extension Pack for Java (Language Support, Debugger, Test Runner, Maven)
         "vscjava.vscode-maven",           // Maven for Java
         "vscjava.vscode-java-test",       // Test Runner for Java (JUnit)
-        "GabrielBB.vscode-lombok",        // Lombok Annotations Support
         "sonarsource.sonarlint-vscode",   // SonarLint (mismo análisis que el CI)
         "usernamehw.errorlens",           // Error Lens - Muestra errores inline en el código
         "ryanluker.vscode-coverage-gutters", // Coverage Gutters - Visualiza cobertura de tests
@@ -40,8 +44,8 @@
       "settings": {
         "java.configuration.runtimes": [
           {
-            "name": "JavaSE-1.8",
-            "path": "/opt/java/openjdk",
+            "name": "JavaSE-21",
+            "path": "/usr/local/sdkman/candidates/java/current",
             "default": true
           }
         ],

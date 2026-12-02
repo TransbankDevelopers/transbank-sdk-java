@@ -11,6 +11,9 @@ permissions:
 jobs:
   sonar-cloud-check:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        java: ["21", "23", "25"]
 
     steps:
       - name: 1. Checkout code
@@ -18,13 +21,14 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: 2. Set up JDK 8
+      - name: 2. Set up JDK ${{ matrix.java }}
         uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654
         with:
-          java-version: "8"
+          java-version: ${{ matrix.java }}
           distribution: "temurin"
 
       - name: 3. Cache SonarCloud packages
+        if: matrix.java == '21'
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae
         with:
           path: ~/.sonar/cache
@@ -35,6 +39,7 @@ jobs:
         run: mvn clean install -P no-gpg --no-transfer-progress
 
       - name: 5. SonarQube Scan
+        if: matrix.java == '21'
         uses: SonarSource/sonarqube-scan-action@713881670b6b3676cda39549040e2d88c70d582e
         with:
           projectBaseDir: .

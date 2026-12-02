@@ -39,7 +39,7 @@ EVEN IF ADVISED OF THE
 
     <groupId>com.github.transbankdevelopers</groupId>
     <artifactId>transbank-sdk-java</artifactId>
-    <version>6.2.1</version>
+    <version>7.0.0</version>
     <name>Transbank Java SDK</name>
 
     <inceptionYear>2018</inceptionYear>
@@ -58,7 +58,7 @@ EVEN IF ADVISED OF THE
         <connection>scm:git:https://github.com/TransbankDevelopers/transbank-sdk-java.git</connection>
         <developerConnection>scm:git:https://github.com/TransbankDevelopers/transbank-sdk-java.git</developerConnection>
         <url>https://github.com/TransbankDevelopers/transbank-sdk-java.git</url>
-        <tag>v1.3.0-SNAPSHOT</tag>
+        <tag>HEAD</tag>
     </scm>
 
     <licenses>
@@ -94,8 +94,8 @@ EVEN IF ADVISED OF THE
     <packaging>jar</packaging>
 
     <properties>
-        <maven.compiler.source>1.8</maven.compiler.source>
-        <maven.compiler.target>1.8</maven.compiler.target>
+        <maven.compiler.release>21</maven.compiler.release>
+        <lombok.version>1.18.46</lombok.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     </properties>
@@ -105,7 +105,7 @@ EVEN IF ADVISED OF THE
         <dependency>
             <groupId>org.projectlombok</groupId>
             <artifactId>lombok</artifactId>
-            <version>1.18.46</version>
+            <version>${lombok.version}</version>
             <scope>provided</scope>
         </dependency>
 
@@ -140,7 +140,7 @@ EVEN IF ADVISED OF THE
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
-            <version>4.11.0</version>
+            <version>5.24.0</version>
             <scope>test</scope>
         </dependency>
 
@@ -154,9 +154,34 @@ EVEN IF ADVISED OF THE
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.15.0</version>
                 <configuration>
-                    <source>1.8</source>
-                    <target>1.8</target>
+                    <release>21</release>
+                    <showWarnings>true</showWarnings>
+                    <compilerArgs>
+                        <!-- serial: exceptions are not serialized across versions; processing: no processor claims Gson/JUnit annotations -->
+                        <arg>-Xlint:all,-serial,-processing</arg>
+                    </compilerArgs>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
                 </configuration>
+            </plugin>
+
+            <!-- Exposes ${org.mockito:mockito-core:jar} so Mockito loads as a javaagent instead of self-attaching (JEP 451) -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.11.0</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>properties</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
 
             <plugin>
@@ -182,6 +207,10 @@ EVEN IF ADVISED OF THE
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.5</version>
+                <configuration>
+                    <!-- @{argLine} keeps the JaCoCo agent -->
+                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
+                </configuration>
             </plugin>
 
             <!-- To generate javadoc -->
@@ -203,10 +232,6 @@ EVEN IF ADVISED OF THE
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-javadoc-plugin</artifactId>
                 <version>3.12.0</version>
-                <configuration>
-                    <excludePackageNames>com.transbank.*</excludePackageNames> <!-- Legacy
-                    auto-generated sources -->
-                </configuration>
                 <executions>
                     <execution>
                         <id>attach-javadocs</id>

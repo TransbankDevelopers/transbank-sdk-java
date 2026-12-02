@@ -12,7 +12,6 @@ jobs:
   sonar-cloud-check:
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: false
       matrix:
         java: ["21", "23", "25"]
 
